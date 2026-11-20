@@ -1,0 +1,43 @@
+name: Backfill Song of the Day
+
+on:
+  workflow_dispatch:
+    inputs:
+      from_date:
+        description: "First day to include (YYYY-MM-DD)"
+        required: true
+        default: "2026-01-01"
+      to_date:
+        description: "Last day to include (YYYY-MM-DD). Leave blank for yesterday."
+        required: false
+        default: ""
+      dry_run:
+        description: "Dry run (list everything but don't add to the playlist)"
+        type: boolean
+        default: true
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install requests
+
+      - name: Backfill playlist
+        run: python backfill.py
+        env:
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_USER: ${{ secrets.LASTFM_USER }}
+          SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
+          SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
+          SPOTIFY_REFRESH_TOKEN: ${{ secrets.SPOTIFY_REFRESH_TOKEN }}
+          SPOTIFY_PLAYLIST_ID: ${{ secrets.SPOTIFY_PLAYLIST_ID }}
+          BACKFILL_FROM: ${{ inputs.from_date }}
+          BACKFILL_TO: ${{ inputs.to_date }}
+          DRY_RUN: ${{ inputs.dry_run }}
