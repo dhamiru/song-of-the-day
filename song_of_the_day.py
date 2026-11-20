@@ -3,6 +3,13 @@
 Finds your most played track on Last.fm for a given day (UK time) and adds it
 to a Spotify playlist.
 
+Cooldown: a song that was chosen can't be chosen again for the next 14 days.
+If the day's top song is on cooldown, the next most played song is tried, and
+so on, so a day with scrobbles is never skipped. If every song played that day
+is on cooldown, the one chosen longest ago is used.
+
+Picks are remembered in history.json (the workflow commits it back to the repo).
+
 Environment variables:
     LASTFM_API_KEY, LASTFM_USER
     SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, SPOTIFY_REFRESH_TOKEN
@@ -10,8 +17,10 @@ Environment variables:
 Optional:
     TARGET_DATE   YYYY-MM-DD (default: yesterday, UK time)
     DRY_RUN       "true" to do everything except add the track
+    HISTORY_FILE  path to the history file (default: history.json)
 """
 
+import json
 import os
 import re
 import sys
@@ -22,6 +31,8 @@ from zoneinfo import ZoneInfo
 import requests
 
 TZ = ZoneInfo("Europe/London")
+COOLDOWN_DAYS = 14
+HISTORY_FILE = os.environ.get("HISTORY_FILE", "history.json")
 LASTFM_URL = "https://ws.audioscrobbler.com/2.0/"
 SPOTIFY_TOKEN_URL = "https://accounts.spotify.com/api/token"
 SPOTIFY_API = "https://api.spotify.com/v1"
@@ -114,17 +125,79 @@ def fetch_scrobbles(api_key, user, start_ts, end_ts):
     return plays
 
 
-def pick_top(plays):
-    """Most played track; ties go to whichever was scrobbled most recently."""
+def key_of(artist, title):
+    return (artist.casefold(), title.casefold())
+
+
+def rank_tracks(plays):
+    """All tracks played, best first: most plays, ties broken by most recent scrobble."""
     stats = {}
     for p in plays:
-        key = (p["artist"].casefold(), p["title"].casefold())
         s = stats.setdefault(
-            key, {"artist": p["artist"], "title": p["title"], "count": 0, "last": 0}
+            key_of(p["artist"], p["title"]),
+            {"artist": p["artist"], "title": p["title"], "count": 0, "last": 0},
         )
         s["count"] += 1
         s["last"] = max(s["last"], p["ts"])
-    return max(stats.values(), key=lambda s: (s["count"], s["last"]))
+    return sorted(stats.values(), key=lambda s: (s["count"], s["last"]), reverse=True)
+
+
+# ---------- history and cooldown ----------
+
+def load_history():
+    try:
+        with open(HISTORY_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
+
+
+def save_history(history):
+    with open(HISTORY_FILE, "w", encoding="utf-8") as f:
+        json.dump(dict(sorted(history.items())), f, indent=2, ensure_ascii=False)
+        f.write("\n")
+
+
+def last_chosen_before(history, d):
+    """Map of track key -> the most recent date before d that it was chosen."""
+    last = {}
+    for ds, entry in history.items():
+        chosen_on = date.fromisoformat(ds)
+        if chosen_on < d:
+            k = key_of(entry["artist"], entry["title"])
+            if k not in last or chosen_on > last[k]:
+                last[k] = chosen_on
+    return last
+
+
+def choose_for_day(d, ranked, last_chosen, find):
+    """
+    Walk the ranked list and take the first track that is off cooldown and exists
+    on Spotify. `find(candidate)` returns a Spotify track or None.
+    Returns (candidate, spotify_track, forced, skipped_notes); candidate is None
+    if nothing could be matched on Spotify at all.
+    """
+    skipped = []
+    for cand in ranked:
+        last = last_chosen.get(key_of(cand["artist"], cand["title"]))
+        label = f"{cand['artist']} - {cand['title']} ({cand['count']} plays)"
+        if last is not None and (d - last).days <= COOLDOWN_DAYS:
+            skipped.append(f"{label}: on cooldown, chosen on {last}")
+            continue
+        track = find(cand)
+        if track:
+            return cand, track, False, skipped
+        skipped.append(f"{label}: not found on Spotify")
+
+    # Everything is on cooldown (or missing from Spotify): reuse whichever was chosen longest ago.
+    by_age = sorted(
+        ranked, key=lambda c: last_chosen.get(key_of(c["artist"], c["title"]), date.min)
+    )
+    for cand in by_age:
+        track = find(cand)
+        if track:
+            return cand, track, True, skipped
+    return None, None, False, skipped
 
 
 # ---------- Spotify ----------
@@ -184,6 +257,19 @@ def find_track(headers, artist, title):
     return None
 
 
+def playlist_is_empty(headers, playlist_id):
+    r = check(
+        request(
+            "GET",
+            f"{SPOTIFY_API}/playlists/{playlist_id}/items",
+            headers=headers,
+            params={"limit": 1},
+        ),
+        "Reading playlist",
+    )
+    return not r.json().get("items")
+
+
 # ---------- main ----------
 
 def main():
@@ -194,6 +280,12 @@ def main():
         d = datetime.now(TZ).date() - timedelta(days=1)
     dry_run = os.environ.get("DRY_RUN", "").strip().lower() == "true"
 
+    history = load_history()
+    if d.isoformat() in history:
+        e = history[d.isoformat()]
+        print(f"{d} is already done ({e['artist']} - {e['title']}). Nothing to do.")
+        return
+
     start_ts, end_ts = day_window(d)
     plays = fetch_scrobbles(env("LASTFM_API_KEY"), env("LASTFM_USER"), start_ts, end_ts)
     print(f"{d}: found {len(plays)} scrobbles")
@@ -201,17 +293,28 @@ def main():
         print("Nothing to add today.")
         return
 
-    top = pick_top(plays)
-    print(f"Top track: {top['artist']} - {top['title']} ({top['count']} plays)")
-
+    ranked = rank_tracks(plays)
+    last_chosen = last_chosen_before(history, d)
     headers = {"Authorization": f"Bearer {spotify_access_token()}"}
-    track = find_track(headers, top["artist"], top["title"])
-    if not track:
-        sys.exit(f"Couldn't find '{top['artist']} - {top['title']}' on Spotify.")
-    uri = track["uri"]
-    print(f"Spotify match: {', '.join(a['name'] for a in track['artists'])} - {track['name']}")
 
-    playlist_id = env("SPOTIFY_PLAYLIST_ID")
+    cache = {}
+
+    def find(cand):
+        k = key_of(cand["artist"], cand["title"])
+        if k not in cache:
+            cache[k] = find_track(headers, cand["artist"], cand["title"])
+        return cache[k]
+
+    cand, track, forced, skipped = choose_for_day(d, ranked, last_chosen, find)
+    for note in skipped:
+        print(f"Skipped: {note}")
+    if not cand:
+        sys.exit("Couldn't find any of that day's songs on Spotify.")
+    if forced:
+        print("Every song that day was on cooldown, so using the one chosen longest ago.")
+
+    print(f"Chosen: {cand['artist']} - {cand['title']} ({cand['count']} plays)")
+    print(f"Spotify match: {', '.join(a['name'] for a in track['artists'])} - {track['name']}")
 
     if dry_run:
         print("Dry run: not adding to the playlist.")
@@ -220,12 +323,18 @@ def main():
     check(
         request(
             "POST",
-            f"{SPOTIFY_API}/playlists/{playlist_id}/items",
+            f"{SPOTIFY_API}/playlists/{env('SPOTIFY_PLAYLIST_ID')}/items",
             headers=headers,
-            json={"uris": [uri]},
+            json={"uris": [track["uri"]]},
         ),
         "Adding to playlist",
     )
+    history[d.isoformat()] = {
+        "artist": cand["artist"],
+        "title": cand["title"],
+        "uri": track["uri"],
+    }
+    save_history(history)
     print("Added to the playlist.")
 
 
