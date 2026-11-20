@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
 """
-Backfill: adds each day's most played Last.fm track (UK time) to the Spotify
-playlist for a range of past days, in date order. A song that wins on several
-days is added once per day.
+Backfill: for each day in a range, picks the day's most played Last.fm track
+(UK time), applying the same 14-day cooldown as the daily job, and adds the
+picks to the Spotify playlist in date order. Also writes them to history.json
+so the daily job continues with the right cooldowns.
 
 Uses the functions in song_of_the_day.py, so keep both files in the same folder.
+
+The playlist should be EMPTY before a real run, otherwise songs end up in it
+twice. The script refuses to run on a non-empty playlist unless told otherwise.
 
 Environment variables (same secrets as the daily job):
     LASTFM_API_KEY, LASTFM_USER
     SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, SPOTIFY_REFRESH_TOKEN
     SPOTIFY_PLAYLIST_ID
 Optional:
-    BACKFILL_FROM   YYYY-MM-DD (default 2026-01-01)
-    BACKFILL_TO     YYYY-MM-DD (default: yesterday, UK time)
-    DRY_RUN         "true" to print everything but not add anything
+    BACKFILL_FROM       YYYY-MM-DD (default 2026-01-01)
+    BACKFILL_TO         YYYY-MM-DD (default: yesterday, UK time)
+    DRY_RUN             "true" to print everything but not add anything
+    ALLOW_NON_EMPTY     "true" to run even if the playlist already has songs
 """
 
 import os
@@ -32,6 +37,10 @@ def get_headers(state):
     return state["headers"]
 
 
+def flag(name):
+    return os.environ.get(name, "").strip().lower() == "true"
+
+
 def main():
     start = date.fromisoformat(os.environ.get("BACKFILL_FROM", "").strip() or "2026-01-01")
     end_text = os.environ.get("BACKFILL_TO", "").strip()
@@ -40,15 +49,36 @@ def main():
         if end_text
         else datetime.now(sotd.TZ).date() - timedelta(days=1)
     )
-    dry_run = os.environ.get("DRY_RUN", "").strip().lower() == "true"
+    dry_run = flag("DRY_RUN")
     if start > end:
         sys.exit(f"Start date {start} is after end date {end}.")
 
     api_key = sotd.env("LASTFM_API_KEY")
     user = sotd.env("LASTFM_USER")
     playlist_id = sotd.env("SPOTIFY_PLAYLIST_ID")
+    state = {}
 
-    # Phase 1: top track for each day, from Last.fm
+    # Safety check: a non-empty playlist means songs would be added twice.
+    if not sotd.playlist_is_empty(get_headers(state), playlist_id):
+        message = (
+            "The playlist already has songs in it, so a backfill would add them twice.\n"
+            "Remove all songs from the playlist first, or set ALLOW_NON_EMPTY to true."
+        )
+        if flag("ALLOW_NON_EMPTY"):
+            print("Warning: playlist is not empty, continuing anyway.\n")
+        elif dry_run:
+            print(f"Warning: {message}\n(A real run would stop here.)\n")
+        else:
+            sys.exit(message)
+
+    # Keep history outside the range; the range itself is rebuilt.
+    history = sotd.load_history()
+    new_history = {
+        ds: e for ds, e in history.items() if not (start <= date.fromisoformat(ds) <= end)
+    }
+    last_chosen = sotd.last_chosen_before(new_history, start)
+
+    # Phase 1: every day's ranked tracks, from Last.fm
     print(f"Phase 1: reading Last.fm for {start} to {end}\n")
     days = []
     d = start
@@ -56,45 +86,53 @@ def main():
         start_ts, end_ts = sotd.day_window(d)
         plays = sotd.fetch_scrobbles(api_key, user, start_ts, end_ts)
         if plays:
-            top = sotd.pick_top(plays)
-            days.append((d, top))
-            print(f"{d}  {top['artist']} - {top['title']} ({top['count']} plays)")
-        else:
-            print(f"{d}  no scrobbles")
+            days.append((d, sotd.rank_tracks(plays)))
+        print(f"{d}  {len(plays)} scrobbles")
         time.sleep(0.25)  # be polite to the Last.fm API
         d += timedelta(days=1)
-
-    print(f"\n{len(days)} days with scrobbles.")
     if not days:
+        print("\nNo scrobbles in that range.")
         return
 
-    # Phase 2: find each unique song on Spotify once
-    state = {}
+    # Phase 2: choose each day's song in date order, applying the cooldown
+    print("\nPhase 2: choosing songs and matching them on Spotify\n")
     cache = {}
-    print("\nPhase 2: matching songs on Spotify\n")
-    for _, top in days:
-        key = (top["artist"].casefold(), top["title"].casefold())
-        if key in cache:
-            continue
-        cache[key] = sotd.find_track(get_headers(state), top["artist"], top["title"])
-        status = "ok" if cache[key] else "NOT FOUND"
-        print(f"[{status}] {top['artist']} - {top['title']}")
-        time.sleep(0.3)
 
-    # Phase 3: build the list in date order (repeats are kept)
+    def find(cand):
+        k = sotd.key_of(cand["artist"], cand["title"])
+        if k not in cache:
+            cache[k] = sotd.find_track(get_headers(state), cand["artist"], cand["title"])
+            time.sleep(0.3)
+        return cache[k]
+
     to_add = []
     missing = []
-    for d, top in days:
-        key = (top["artist"].casefold(), top["title"].casefold())
-        track = cache[key]
-        if not track:
-            missing.append(f"{d}  {top['artist']} - {top['title']}")
+    forced_days = 0
+    for d, ranked in days:
+        cand, track, forced, skipped = sotd.choose_for_day(d, ranked, last_chosen, find)
+        if not cand:
+            missing.append(str(d))
+            print(f"{d}  NOTHING FOUND ON SPOTIFY")
             continue
+        last_chosen[sotd.key_of(cand["artist"], cand["title"])] = d
         to_add.append(track["uri"])
+        new_history[d.isoformat()] = {
+            "artist": cand["artist"],
+            "title": cand["title"],
+            "uri": track["uri"],
+        }
+        if forced:
+            forced_days += 1
+        tag = "  (all on cooldown, reused oldest)" if forced else ""
+        print(f"{d}  {cand['artist']} - {cand['title']} ({cand['count']} plays){tag}")
+        for note in skipped:
+            print(f"            skipped: {note}")
 
     print("\nSummary")
-    print(f"  Will add:             {len(to_add)} tracks (repeats included)")
-    print(f"  Not found on Spotify: {len(missing)} days")
+    print(f"  Days with scrobbles:                {len(days)}")
+    print(f"  Will add:                           {len(to_add)} tracks")
+    print(f"  Days where everything was cooldown: {forced_days}")
+    print(f"  Days with nothing on Spotify:       {len(missing)}")
     for line in missing:
         print(f"    {line}")
 
@@ -115,7 +153,9 @@ def main():
         )
         print(f"Added {len(batch)} tracks")
         time.sleep(1)
-    print("\nDone.")
+
+    sotd.save_history(new_history)
+    print("\nDone. History saved.")
 
 
 if __name__ == "__main__":
