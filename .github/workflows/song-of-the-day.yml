@@ -16,10 +16,16 @@ on:
         type: boolean
         default: false
 
+concurrency:
+  group: playlist
+  cancel-in-progress: false
+
 jobs:
   run:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: write   # lets the job save history.json back to the repo
     steps:
       - uses: actions/checkout@v4
 
@@ -40,3 +46,15 @@ jobs:
           SPOTIFY_PLAYLIST_ID: ${{ secrets.SPOTIFY_PLAYLIST_ID }}
           TARGET_DATE: ${{ inputs.date }}
           DRY_RUN: ${{ inputs.dry_run }}
+
+      - name: Save history
+        run: |
+          if [ -f history.json ]; then git add history.json; fi
+          if git diff --cached --quiet; then
+            echo "No history changes."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Update pick history"
+            git push
+          fi
