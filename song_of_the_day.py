@@ -184,22 +184,6 @@ def find_track(headers, artist, title):
     return None
 
 
-def playlist_uris(headers, playlist_id):
-    uris = set()
-    url = f"{SPOTIFY_API}/playlists/{playlist_id}/items"
-    params = {"limit": 50}
-    while url:
-        r = check(request("GET", url, headers=headers, params=params), "Reading playlist")
-        data = r.json()
-        for entry in data.get("items", []):
-            obj = entry.get("item") or entry.get("track") or {}
-            if obj.get("uri"):
-                uris.add(obj["uri"])
-        url = data.get("next")
-        params = None  # the "next" URL already carries its own parameters
-    return uris
-
-
 # ---------- main ----------
 
 def main():
@@ -228,9 +212,6 @@ def main():
     print(f"Spotify match: {', '.join(a['name'] for a in track['artists'])} - {track['name']}")
 
     playlist_id = env("SPOTIFY_PLAYLIST_ID")
-    if uri in playlist_uris(headers, playlist_id):
-        print("Already in the playlist, skipping.")
-        return
 
     if dry_run:
         print("Dry run: not adding to the playlist.")
