@@ -3,7 +3,7 @@ name: Song of the Day
 on:
   schedule:
     # 00:10 UTC every day (00:10 UK in winter, 01:10 in summer).
-    # Processes yesterday's scrobbles so late-syncing plays still count.
+    # Processes yesterday's listens so late-syncing plays still count.
     - cron: "10 0 * * *"
   workflow_dispatch:
     inputs:
@@ -38,8 +38,7 @@ jobs:
       - name: Add top track to playlist
         run: python song_of_the_day.py
         env:
-          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
-          LASTFM_USER: ${{ secrets.LASTFM_USER }}
+          LISTENBRAINZ_USER: ${{ secrets.LISTENBRAINZ_USER }}
           SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
           SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
           SPOTIFY_REFRESH_TOKEN: ${{ secrets.SPOTIFY_REFRESH_TOKEN }}
