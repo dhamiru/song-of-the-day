@@ -77,17 +77,23 @@ def main():
     }
     last_chosen = sotd.last_chosen_before(new_history, start)
 
-    # Phase 1: every day's ranked tracks, from ListenBrainz
+    # Phase 1: read the whole range from ListenBrainz in one pass (far fewer
+    # requests than one per day), then split it into days.
     print(f"Phase 1: reading ListenBrainz for {start} to {end}\n")
+    range_start_ts, _ = sotd.day_window(start)
+    _, range_end_ts = sotd.day_window(end)
+    all_plays = sotd.fetch_scrobbles(
+        user, range_start_ts, range_end_ts, patient=True, progress=True
+    )
+    print(f"\nRead {len(all_plays)} listens in total.\n")
     days = []
     d = start
     while d <= end:
         start_ts, end_ts = sotd.day_window(d)
-        plays = sotd.fetch_scrobbles(user, start_ts, end_ts)
+        plays = [p for p in all_plays if start_ts <= p["ts"] <= end_ts]
         if plays:
             days.append((d, sotd.rank_tracks(plays)))
         print(f"{d}  {len(plays)} listens")
-        time.sleep(0.25)  # be polite to the ListenBrainz API
         d += timedelta(days=1)
     if not days:
         print("\nNo scrobbles in that range.")

@@ -86,7 +86,45 @@ def day_window(d):
     return int(start.timestamp()), int(end.timestamp()) - 1
 
 
-def fetch_scrobbles(user, start_ts, end_ts):
+def lb_get(url, headers, params, patient=False):
+    """
+    GET from ListenBrainz that survives rate limits and bot-check pages.
+
+    ListenBrainz sometimes answers with a "Verifying your browser" HTML page
+    (HTTP 200) instead of JSON, especially to shared cloud IPs such as GitHub's.
+    That, 429s and 5xx errors are retried with growing waits. `patient` allows
+    much longer waits (for the long backfill job; the daily job has a 5 minute cap).
+    """
+    waits = [15, 30, 60, 120, 240, 300, 300] if patient else [10, 20, 40, 80]
+    for attempt in range(len(waits) + 1):
+        r = requests.get(url, headers=headers, params=params, timeout=30)
+        is_json = "json" in r.headers.get("Content-Type", "").lower()
+        if r.status_code == 404 or (r.ok and is_json):
+            return r
+        if r.status_code == 429:
+            reason = "rate limited"
+        elif r.status_code >= 500:
+            reason = f"server error {r.status_code}"
+        elif r.ok and not is_json:
+            reason = "bot-check page instead of data"
+        else:
+            return r  # 400/401/403 etc: let the caller report it
+        if attempt == len(waits):
+            break
+        wait = waits[attempt]
+        hinted = r.headers.get("Retry-After") or r.headers.get("X-RateLimit-Reset-In")
+        if r.status_code == 429 and hinted and hinted.isdigit():
+            wait = max(wait, min(int(hinted) + 1, 300))
+        print(f"ListenBrainz: {reason}. Waiting {wait}s then retrying "
+              f"({attempt + 1}/{len(waits)})...", flush=True)
+        time.sleep(wait)
+    sys.exit(
+        "ListenBrainz kept refusing the request (bot-check page / rate limit). "
+        "Try again later, or run the script from your own computer instead of GitHub."
+    )
+
+
+def fetch_scrobbles(user, start_ts, end_ts, patient=False, progress=False):
     """
     Every listen in [start_ts, end_ts] from ListenBrainz.
 
@@ -100,13 +138,13 @@ def fetch_scrobbles(user, start_ts, end_ts):
 
     plays = []
     max_ts = end_ts + 1
-    page_size = 100
+    pause = 1.0 if patient else 0.2
     while True:
-        r = request(
-            "GET",
+        r = lb_get(
             f"{LISTENBRAINZ_API}/user/{quote(user, safe='')}/listens",
-            headers=headers,
-            params={"max_ts": max_ts, "count": page_size},
+            headers,
+            {"max_ts": max_ts, "count": 100},
+            patient=patient,
         )
         if r.status_code == 404:
             sys.exit(f"ListenBrainz user '{user}' not found. Check LISTENBRAINZ_USER.")
@@ -115,19 +153,22 @@ def fetch_scrobbles(user, start_ts, end_ts):
             listens = r.json()["payload"]["listens"]
         except (ValueError, KeyError):
             sys.exit(f"ListenBrainz returned something unexpected: {r.text[:300]}")
+        if not listens:
+            return plays  # no older listens exist
 
         for item in listens:
             ts = item["listened_at"]
             if ts < start_ts:
-                return plays  # past the start of the day
+                return plays  # past the start of the window
             meta = item["track_metadata"]
             plays.append(
                 {"artist": meta["artist_name"], "title": meta["track_name"], "ts": ts}
             )
+        if progress:
+            print(f"  ...{len(plays)} listens read so far", flush=True)
 
-        if len(listens) < page_size:
-            return plays
         max_ts = listens[-1]["listened_at"]
+        time.sleep(pause)
 
 
 def key_of(artist, title):
