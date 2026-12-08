@@ -88,39 +88,46 @@ def day_window(d):
 
 def lb_get(url, headers, params, patient=False):
     """
-    GET from ListenBrainz that survives rate limits and bot-check pages.
+    GET from ListenBrainz that survives rate limits, bot-check pages and dropped connections.
 
-    ListenBrainz sometimes answers with a "Verifying your browser" HTML page
-    (HTTP 200) instead of JSON, especially to shared cloud IPs such as GitHub's.
-    That, 429s and 5xx errors are retried with growing waits. `patient` allows
-    much longer waits (for the long backfill job; the daily job has a 5 minute cap).
+    ListenBrainz sometimes answers shared cloud IPs (such as GitHub's) with a
+    "Verifying your browser" HTML page (HTTP 200), or cuts the connection
+    outright. Those, 429s and 5xx errors are retried with growing waits.
+    `patient` allows much longer waits (for the long backfill job; the daily
+    job has a 5 minute cap).
     """
     waits = [15, 30, 60, 120, 240, 300, 300] if patient else [10, 20, 40, 80]
     for attempt in range(len(waits) + 1):
-        r = requests.get(url, headers=headers, params=params, timeout=30)
-        is_json = "json" in r.headers.get("Content-Type", "").lower()
-        if r.status_code == 404 or (r.ok and is_json):
-            return r
-        if r.status_code == 429:
-            reason = "rate limited"
-        elif r.status_code >= 500:
-            reason = f"server error {r.status_code}"
-        elif r.ok and not is_json:
-            reason = "bot-check page instead of data"
+        r = None
+        try:
+            r = requests.get(url, headers=headers, params=params, timeout=30)
+        except requests.RequestException as e:
+            reason = f"connection problem ({type(e).__name__})"
         else:
-            return r  # 400/401/403 etc: let the caller report it
+            is_json = "json" in r.headers.get("Content-Type", "").lower()
+            if r.status_code == 404 or (r.ok and is_json):
+                return r
+            if r.status_code == 429:
+                reason = "rate limited"
+            elif r.status_code >= 500:
+                reason = f"server error {r.status_code}"
+            elif r.ok and not is_json:
+                reason = "bot-check page instead of data"
+            else:
+                return r  # 400/401/403 etc: let the caller report it
         if attempt == len(waits):
             break
         wait = waits[attempt]
-        hinted = r.headers.get("Retry-After") or r.headers.get("X-RateLimit-Reset-In")
-        if r.status_code == 429 and hinted and hinted.isdigit():
+        hinted = r is not None and (r.headers.get("Retry-After") or r.headers.get("X-RateLimit-Reset-In"))
+        if r is not None and r.status_code == 429 and hinted and hinted.isdigit():
             wait = max(wait, min(int(hinted) + 1, 300))
         print(f"ListenBrainz: {reason}. Waiting {wait}s then retrying "
               f"({attempt + 1}/{len(waits)})...", flush=True)
         time.sleep(wait)
     sys.exit(
-        "ListenBrainz kept refusing the request (bot-check page / rate limit). "
-        "Try again later, or run the script from your own computer instead of GitHub."
+        "ListenBrainz kept refusing or dropping the request. GitHub's servers may be "
+        "blocked. Try again later, or fetch the listens on your own computer with "
+        "export_listens.py."
     )
 
 

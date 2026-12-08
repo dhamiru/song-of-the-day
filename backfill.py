@@ -21,6 +21,7 @@ Optional:
     ALLOW_NON_EMPTY     "true" to run even if the playlist already has songs
 """
 
+import json
 import os
 import sys
 import time
@@ -39,6 +40,31 @@ def get_headers(state):
 
 def flag(name):
     return os.environ.get(name, "").strip().lower() == "true"
+
+
+def load_export(path, start, end, start_ts, end_ts):
+    """
+    Listens from listens_export.json (made by export_listens.py), or None if the
+    file is missing, unreadable, or doesn't cover the requested dates.
+    """
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as f:
+            ex = json.load(f)
+        covers = ex["from"] <= start.isoformat() and end.isoformat() <= ex["to"]
+        plays = [p for p in ex["plays"] if start_ts <= p["ts"] <= end_ts]
+    except (OSError, ValueError, KeyError, TypeError):
+        print("Couldn't read listens_export.json, so reading from ListenBrainz instead.\n")
+        return None
+    if not covers:
+        print(
+            f"listens_export.json covers {ex.get('from')} to {ex.get('to')}, which doesn't "
+            f"include {start} to {end}, so reading from ListenBrainz instead.\n"
+        )
+        return None
+    print(f"Using listens_export.json (exported {ex.get('exported_at')}) instead of ListenBrainz.\n")
+    return plays
 
 
 def main():
@@ -82,9 +108,12 @@ def main():
     print(f"Phase 1: reading ListenBrainz for {start} to {end}\n")
     range_start_ts, _ = sotd.day_window(start)
     _, range_end_ts = sotd.day_window(end)
-    all_plays = sotd.fetch_scrobbles(
-        user, range_start_ts, range_end_ts, patient=True, progress=True
-    )
+    export_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "listens_export.json")
+    all_plays = load_export(export_path, start, end, range_start_ts, range_end_ts)
+    if all_plays is None:
+        all_plays = sotd.fetch_scrobbles(
+            user, range_start_ts, range_end_ts, patient=True, progress=True
+        )
     print(f"\nRead {len(all_plays)} listens in total.\n")
     days = []
     d = start
