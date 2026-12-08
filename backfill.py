@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Backfill: for each day in a range, picks the day's most played Last.fm track
+Backfill: for each day in a range, picks the day's most played ListenBrainz track
 (UK time), applying the same 14-day cooldown as the daily job, and adds the
 picks to the Spotify playlist in date order. Also writes them to history.json
 so the daily job continues with the right cooldowns.
@@ -11,7 +11,7 @@ The playlist should be EMPTY before a real run, otherwise songs end up in it
 twice. The script refuses to run on a non-empty playlist unless told otherwise.
 
 Environment variables (same secrets as the daily job):
-    LASTFM_API_KEY, LASTFM_USER
+    LISTENBRAINZ_USER
     SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, SPOTIFY_REFRESH_TOKEN
     SPOTIFY_PLAYLIST_ID
 Optional:
@@ -53,8 +53,7 @@ def main():
     if start > end:
         sys.exit(f"Start date {start} is after end date {end}.")
 
-    api_key = sotd.env("LASTFM_API_KEY")
-    user = sotd.env("LASTFM_USER")
+    user = sotd.env("LISTENBRAINZ_USER")
     playlist_id = sotd.env("SPOTIFY_PLAYLIST_ID")
     state = {}
 
@@ -78,17 +77,17 @@ def main():
     }
     last_chosen = sotd.last_chosen_before(new_history, start)
 
-    # Phase 1: every day's ranked tracks, from Last.fm
-    print(f"Phase 1: reading Last.fm for {start} to {end}\n")
+    # Phase 1: every day's ranked tracks, from ListenBrainz
+    print(f"Phase 1: reading ListenBrainz for {start} to {end}\n")
     days = []
     d = start
     while d <= end:
         start_ts, end_ts = sotd.day_window(d)
-        plays = sotd.fetch_scrobbles(api_key, user, start_ts, end_ts)
+        plays = sotd.fetch_scrobbles(user, start_ts, end_ts)
         if plays:
             days.append((d, sotd.rank_tracks(plays)))
-        print(f"{d}  {len(plays)} scrobbles")
-        time.sleep(0.25)  # be polite to the Last.fm API
+        print(f"{d}  {len(plays)} listens")
+        time.sleep(0.25)  # be polite to the ListenBrainz API
         d += timedelta(days=1)
     if not days:
         print("\nNo scrobbles in that range.")

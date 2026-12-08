@@ -1,20 +1,27 @@
 #!/usr/bin/env python3
 """
-Finds your most played track on Last.fm for a given day (UK time) and adds it
-to a Spotify playlist.
+Finds your most played track on ListenBrainz for a given day (UK time) and adds
+it to a Spotify playlist.
 
 Cooldown: a song that was chosen can't be chosen again for the next 14 days.
 If the day's top song is on cooldown, the next most played song is tried, and
 so on, so a day with scrobbles is never skipped. If every song played that day
 is on cooldown, the one chosen longest ago is used.
 
+If the day's pick can't be found on Spotify (usually a local file, which the
+Spotify API can't add), it is still recorded in history.json, nothing is added
+to the playlist, and a push notification is sent via ntfy.sh so you can add it
+by hand.
+
 Picks are remembered in history.json (the workflow commits it back to the repo).
 
 Environment variables:
-    LASTFM_API_KEY, LASTFM_USER
+    LISTENBRAINZ_USER
     SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET, SPOTIFY_REFRESH_TOKEN
     SPOTIFY_PLAYLIST_ID
 Optional:
+    LISTENBRAINZ_TOKEN  only needed if your ListenBrainz profile is private
+    NTFY_TOPIC    ntfy.sh topic for "add this one manually" push notifications
     TARGET_DATE   YYYY-MM-DD (default: yesterday, UK time)
     DRY_RUN       "true" to do everything except add the track
     HISTORY_FILE  path to the history file (default: history.json)
@@ -26,6 +33,7 @@ import re
 import sys
 import time
 from datetime import date, datetime, time as dtime, timedelta
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import requests
@@ -33,7 +41,7 @@ import requests
 TZ = ZoneInfo("Europe/London")
 COOLDOWN_DAYS = 14
 HISTORY_FILE = os.environ.get("HISTORY_FILE", "history.json")
-LASTFM_URL = "https://ws.audioscrobbler.com/2.0/"
+LISTENBRAINZ_API = "https://api.listenbrainz.org/1"
 SPOTIFY_TOKEN_URL = "https://accounts.spotify.com/api/token"
 SPOTIFY_API = "https://api.spotify.com/v1"
 
@@ -69,7 +77,7 @@ def check(r, what):
     return r
 
 
-# ---------- Last.fm ----------
+# ---------- ListenBrainz ----------
 
 def day_window(d):
     """Midnight-to-midnight UK time as Unix timestamps (inclusive start, inclusive end)."""
@@ -78,51 +86,48 @@ def day_window(d):
     return int(start.timestamp()), int(end.timestamp()) - 1
 
 
-def fetch_scrobbles(api_key, user, start_ts, end_ts):
+def fetch_scrobbles(user, start_ts, end_ts):
+    """
+    Every listen in [start_ts, end_ts] from ListenBrainz.
+
+    The API returns listens newest-first and `max_ts` is exclusive, so we page
+    backwards from the end of the window until we pass its start.
+    """
+    headers = {"User-Agent": "song-of-the-day (github.com/dhamiru/song-of-the-day)"}
+    token = os.environ.get("LISTENBRAINZ_TOKEN", "").strip()
+    if token:
+        headers["Authorization"] = f"Token {token}"
+
     plays = []
-    page = 1
+    max_ts = end_ts + 1
+    page_size = 100
     while True:
         r = request(
             "GET",
-            LASTFM_URL,
-            params={
-                "method": "user.getrecenttracks",
-                "user": user,
-                "api_key": api_key,
-                "from": start_ts,
-                "to": end_ts,
-                "limit": 200,
-                "page": page,
-                "format": "json",
-            },
+            f"{LISTENBRAINZ_API}/user/{quote(user, safe='')}/listens",
+            headers=headers,
+            params={"max_ts": max_ts, "count": page_size},
         )
+        if r.status_code == 404:
+            sys.exit(f"ListenBrainz user '{user}' not found. Check LISTENBRAINZ_USER.")
+        check(r, "ListenBrainz listens")
         try:
-            data = r.json()
-        except ValueError:
-            sys.exit(f"Last.fm returned something unexpected ({r.status_code}): {r.text[:300]}")
-        if "error" in data:
-            sys.exit(f"Last.fm error {data['error']}: {data.get('message')}")
+            listens = r.json()["payload"]["listens"]
+        except (ValueError, KeyError):
+            sys.exit(f"ListenBrainz returned something unexpected: {r.text[:300]}")
 
-        recent = data["recenttracks"]
-        tracks = recent.get("track", [])
-        if isinstance(tracks, dict):  # a single result comes back as an object
-            tracks = [tracks]
-
-        for t in tracks:
-            if t.get("@attr", {}).get("nowplaying") == "true":
-                continue  # currently playing, not scrobbled yet
-            uts = t.get("date", {}).get("uts")
-            if not uts:
-                continue
+        for item in listens:
+            ts = item["listened_at"]
+            if ts < start_ts:
+                return plays  # past the start of the day
+            meta = item["track_metadata"]
             plays.append(
-                {"artist": t["artist"]["#text"], "title": t["name"], "ts": int(uts)}
+                {"artist": meta["artist_name"], "title": meta["track_name"], "ts": ts}
             )
 
-        total_pages = int(recent.get("@attr", {}).get("totalPages", 1))
-        if page >= total_pages:
-            break
-        page += 1
-    return plays
+        if len(listens) < page_size:
+            return plays
+        max_ts = listens[-1]["listened_at"]
 
 
 def key_of(artist, title):
@@ -170,12 +175,16 @@ def last_chosen_before(history, d):
     return last
 
 
-def choose_for_day(d, ranked, last_chosen, find):
+def choose_for_day(d, ranked, last_chosen, find, manual_ok=False):
     """
     Walk the ranked list and take the first track that is off cooldown and exists
     on Spotify. `find(candidate)` returns a Spotify track or None.
     Returns (candidate, spotify_track, forced, skipped_notes); candidate is None
     if nothing could be matched on Spotify at all.
+
+    With manual_ok=True, if the best off-cooldown track isn't on Spotify it is
+    returned with spotify_track=None instead of being skipped, so the caller can
+    ask for it to be added by hand (e.g. a local file).
     """
     skipped = []
     for cand in ranked:
@@ -187,6 +196,8 @@ def choose_for_day(d, ranked, last_chosen, find):
         track = find(cand)
         if track:
             return cand, track, False, skipped
+        if manual_ok:
+            return cand, None, False, skipped
         skipped.append(f"{label}: not found on Spotify")
 
     # Everything is on cooldown (or missing from Spotify): reuse whichever was chosen longest ago.
@@ -270,6 +281,29 @@ def playlist_is_empty(headers, playlist_id):
     return not r.json().get("items")
 
 
+# ---------- notifications ----------
+
+def notify(title, message):
+    """Push a notification through ntfy.sh. Never raises: a failed ping must not fail the run."""
+    topic = os.environ.get("NTFY_TOPIC", "").strip()
+    if not topic:
+        print("NTFY_TOPIC is not set, so no push notification was sent.")
+        return
+    try:
+        r = requests.post(
+            f"https://ntfy.sh/{quote(topic, safe='')}",
+            data=message.encode("utf-8"),
+            headers={"Title": title, "Priority": "high", "Tags": "musical_note"},
+            timeout=15,
+        )
+        if r.ok:
+            print("Sent push notification.")
+        else:
+            print(f"ntfy returned {r.status_code}; notification not sent.")
+    except requests.RequestException as e:
+        print(f"Could not reach ntfy ({e}); notification not sent.")
+
+
 # ---------- main ----------
 
 def main():
@@ -287,8 +321,8 @@ def main():
         return
 
     start_ts, end_ts = day_window(d)
-    plays = fetch_scrobbles(env("LASTFM_API_KEY"), env("LASTFM_USER"), start_ts, end_ts)
-    print(f"{d}: found {len(plays)} scrobbles")
+    plays = fetch_scrobbles(env("LISTENBRAINZ_USER"), start_ts, end_ts)
+    print(f"{d}: found {len(plays)} listens")
     if not plays:
         print("Nothing to add today.")
         return
@@ -305,7 +339,9 @@ def main():
             cache[k] = find_track(headers, cand["artist"], cand["title"])
         return cache[k]
 
-    cand, track, forced, skipped = choose_for_day(d, ranked, last_chosen, find)
+    cand, track, forced, skipped = choose_for_day(
+        d, ranked, last_chosen, find, manual_ok=True
+    )
     for note in skipped:
         print(f"Skipped: {note}")
     if not cand:
@@ -314,6 +350,26 @@ def main():
         print("Every song that day was on cooldown, so using the one chosen longest ago.")
 
     print(f"Chosen: {cand['artist']} - {cand['title']} ({cand['count']} plays)")
+
+    if track is None:
+        label = f"{cand['artist']} - {cand['title']}"
+        print(
+            "Not found on Spotify (probably a local file or a differently titled "
+            "version), so it can't be added automatically. Add it by hand."
+        )
+        if dry_run:
+            print("Dry run: not saving history or sending a notification.")
+            return
+        history[d.isoformat()] = {
+            "artist": cand["artist"],
+            "title": cand["title"],
+            "uri": None,
+            "manual": True,
+        }
+        save_history(history)
+        notify("Song of the Day: add manually", f"{label} ({d.isoformat()})")
+        return
+
     print(f"Spotify match: {', '.join(a['name'] for a in track['artists'])} - {track['name']}")
 
     if dry_run:
