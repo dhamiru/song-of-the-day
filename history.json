@@ -51,8 +51,9 @@
   },
   "2026-09-14": {
     "artist": "Jim Legxacy",
-    "title": "hit it light it twist it",
-    "uri": "spotify:track:3WchlkNZ6bNtPvIobhynN8"
+    "title": "mileys riddim",
+    "uri": null,
+    "manual": true
   },
   "2026-09-15": {
     "artist": "Lancey Foux",
@@ -122,7 +123,7 @@
   "2026-09-28": {
     "artist": "Kamal.",
     "title": "back then",
-    "uri": "spotify:track:6aVK1NArUNstG713aBQYql"
+    "uri": "spotify:track:48NCl9GcAvRuqnrakB7YiU"
   },
   "2026-09-29": {
     "artist": "Kamal.",
@@ -200,14 +201,16 @@
     "uri": "spotify:track:2rSTewKrvP4zifuTE3ooEz"
   },
   "2026-10-15": {
-    "artist": "kwes e",
-    "title": "all in",
-    "uri": "spotify:track:1YtEVbAkV4FUWUp1fAEgwr"
+    "artist": "Kamal.",
+    "title": "blacked out merc",
+    "uri": null,
+    "manual": true
   },
   "2026-10-16": {
-    "artist": "Babyfather",
-    "title": "bono talk",
-    "uri": "spotify:track:1dNz9gQDai4bJ0TAziE9yw"
+    "artist": "(m)dee",
+    "title": "Santan Dave - Dead Presidents [UNRELEASED]",
+    "uri": null,
+    "manual": true
   },
   "2026-10-17": {
     "artist": "Niko B",
@@ -222,7 +225,7 @@
   "2026-10-19": {
     "artist": "Reuben Aziz",
     "title": "promised land",
-    "uri": "spotify:track:1eASkvXtmECLKlmhNJOear"
+    "uri": "spotify:track:01DAijgZG8b9N729GrlQrF"
   },
   "2026-10-20": {
     "artist": "Jawnino",
@@ -245,9 +248,10 @@
     "uri": "spotify:track:4W4AWlVsdhnmGSyCdXiMTI"
   },
   "2026-10-24": {
-    "artist": "Kid Apollo",
-    "title": "ashes",
-    "uri": "spotify:track:5iLUc5YKCyHGthz7Fyl9n2"
+    "artist": "Jim Legxacy",
+    "title": "new mercedes ft len",
+    "uri": null,
+    "manual": true
   },
   "2026-10-25": {
     "artist": "SINN6R",
@@ -255,9 +259,10 @@
     "uri": "spotify:track:5m2qFGRecDQQzcdpTfzDXY"
   },
   "2026-10-26": {
-    "artist": "Kid Apollo",
-    "title": "said who?",
-    "uri": "spotify:track:3j55FgemQpRvaaVKBbX3AW"
+    "artist": "Jim Legxacy",
+    "title": "3dum",
+    "uri": null,
+    "manual": true
   },
   "2026-10-27": {
     "artist": "Jawnino",
@@ -335,9 +340,10 @@
     "uri": "spotify:track:6IZvVAP7VPPnsGX6bvgkqg"
   },
   "2026-11-21": {
-    "artist": "kwes e",
-    "title": "juggin on an autumn evening",
-    "uri": "spotify:track:64NlFvgfCwzOyCO0CRvuhU"
+    "artist": "@War",
+    "title": "slumdog",
+    "uri": null,
+    "manual": true
   },
   "2026-11-22": {
     "artist": "A$AP Rocky",
@@ -365,9 +371,10 @@
     "uri": "spotify:track:38Hx96xEHcnPh1HAUuM6Or"
   },
   "2026-11-27": {
-    "artist": "finessekid",
-    "title": "Criss Cross",
-    "uri": "spotify:track:5Xt5XiTD38ZFKgVFq2WKpU"
+    "artist": "fimiguerrero x len",
+    "title": "SMIRNOFF",
+    "uri": null,
+    "manual": true
   },
   "2026-11-28": {
     "artist": "Lancey Foux",
@@ -390,14 +397,16 @@
     "uri": "spotify:track:3ESXgEbWaaoCJcHkiG6yF1"
   },
   "2026-12-02": {
-    "artist": "SINN6R",
-    "title": "K On A Box",
-    "uri": "spotify:track:5m2qFGRecDQQzcdpTfzDXY"
+    "artist": "Len",
+    "title": "ChickFilA",
+    "uri": null,
+    "manual": true
   },
   "2026-12-03": {
-    "artist": "SINN6R",
-    "title": "Fuk The City",
-    "uri": "spotify:track:54zh6aqOJzDxErW4uqeQcb"
+    "artist": "Len",
+    "title": "CRUCIAL",
+    "uri": null,
+    "manual": true
   },
   "2026-12-04": {
     "artist": "Lancey Foux",
@@ -425,9 +434,8 @@
     "uri": "spotify:track:18akK2x6QgH1FarQsIFE8q"
   },
   "2026-12-09": {
-    "artist": "Lancey Foux, 070 Shake",
-    "title": "NOW > THEN",
-    "uri": null,
-    "manual": true
+    "artist": "Finessekid",
+    "title": "Rachel & Phoebe",
+    "uri": "spotify:track:0RhuSK1kYgtBwXWfjgTIMe"
   }
 }
