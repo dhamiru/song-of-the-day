@@ -1,0 +1,150 @@
+# Your local files: one song per line, written as   Artist - Title
+#
+# - Lines starting with # are ignored, as are blank lines.
+# - File extensions (.mp3, .m4a, .flac ...) are ignored, so a plain list of
+#   filenames works if they look like "Artist - Title.mp3".
+# - A line with no " - " matches on the title alone, whatever the artist.
+# - Capitals, accents and punctuation don't matter, but the words must match
+#   how the song was scrobbled to ListenBrainz.
+#
+# Delete these notes if you like, then add your songs below:
+
+🖤🖤🖤 - Mind The Gap Cypher (Dave & AJ Tracey)
+(m)dee - Santan Dave - Dead Presidents [UNRELEASED]
+(m)dee - Santan Dave | Don’t Come Back Around [UNRELEASED] [RARE] [FULL]
+@WAR - slumdog
+23keef - Dave-22nd Birthday (unreleased)
+aaronw04 - Adriano - Dave
+Abdi TV - Dave - Two Birds No Stones
+archie - Dave - Excursion v2
+archie - Santan Dave - Atlanta Freestyle
+Brandon - Dave ft. Mostack - First Place (Unreleased)
+Ceebo - Ybn (feat. Jim Legxacy)
+Coinz - Coinz Ft. Dave - Deja Vu (Official Audio)
+CulpZ Nation - Dave - Warm Up Sessions [S9.EP27]- SBTV
+CulpZ Nation - Dave Freestyle For Semtex
+danielbt079 - Dave Victory lap freestyle
+danielbt079 - Expensive Taste - Dave
+dave - animal rights
+Dave - Dave - Blackbox
+Dave - Dave - Mid Summer Night | MadAboutMixtapes
+Dave - Dave - My Story
+Dave - For Me
+Dave - GhettsFlow
+Dave - LRH Flip
+Dave - Santan Dave - RARE FREESTYLE 🔥
+Dave - Santan Dave x ??? - Stuck In A Vice (LEAKED)
+Dave x Mostack x Jhus - MoStack x Dave x J Hus - Stinking Rich (Unreleased)(Old Version)
+Dave X Rema - Dave & Rema - New Vibe (unreleased)
+Fimiguerrero - 100degrees (prod. clibbo)
+Fimiguerrero - ALL KNEW (FEAT. LEN)
+Fimiguerrero - Best Of Me
+Fimiguerrero - Breathe In
+Fimiguerrero - Case Closed
+Fimiguerrero - Die Bout This Shit (Feat Baby Keem)
+Fimiguerrero - dont stop me
+Fimiguerrero - everybody hates fimi
+Fimiguerrero - giveTake
+Fimiguerrero - GOT DIS
+Fimiguerrero - Honest (feat. Len)
+Fimiguerrero - infatuated
+Fimiguerrero - ko
+Fimiguerrero - Kurt Cobain
+Fimiguerrero - Life of Sin
+Fimiguerrero - MARIWANA
+Fimiguerrero - PARDON
+Fimiguerrero - Remedy
+Fimiguerrero - same son
+Fimiguerrero - SUICIDE (FEAT. LEN)
+Fimiguerrero - vodaphone
+Fimiguerrero - Wondering
+Fimiguerrero X Jim Legxacy - Vacant
+Fimiguerrero x Len - SMIRNOFF
+Ghetts， Dave - Ghetts x Dave - Xavier & Magneto {Full Song - Unreleased}
+gongoozleblimp - Dave–Expensive Taste (live performance reading 2017)
+GRM Daily - Piano Ting (Freestyle) (ft. Dave)
+jack - Outlaw- Dave
+jim leggersea - get out remix
+Jim Legxacy - 3dum
+Jim Legxacy - BABY HAIRS
+Jim Legxacy - borrowed time
+Jim Legxacy - burning
+Jim Legxacy - different
+Jim Legxacy - fast car demo
+Jim Legxacy - focus on me
+Jim Legxacy - i hear chunkz still
+Jim Legxacy - im soo fkn depressed.mp3
+Jim Legxacy - Kilo
+Jim Legxacy - mileys riddim
+Jim Legxacy - N2MN
+Jim Legxacy - New mercedes ft len
+Jim Legxacy - trenches trenches trenches
+Jim Legxacy - withdrawals
+João - Dave Blackbox U18 Cypher
+Joe Geldard - Santan Dave & AJ Tracey Radar Radio Freestyle
+Jonteviktor - Santan Dave Ig Live Freestyle
+jsx_23 - Dave - Money (unreleased)
+jsx_23 - Dave - perfect match (unreleased)
+jsx_23 - Dave - Tropical (unreleased)
+jxmees - Dave X JHus Freestyle(Unreleased)
+kamal. - all i need
+kamal. - another lonely december
+kamal. - blacked out merc
+kamal. - chronic
+kamal. - happy w him
+kamal. - jonathon
+kamal. - juli
+kamal. - light me up
+kamal. - no brakes
+kamal. - risk
+kamal. - rose gold
+kamal. - suga
+kamal. - takeback
+kamal. - twentytwentysix
+Karan Sumal - Dave - New Shape [unreleased Audio]
+Karan Sumal - Dave - Propeller (Unreleased)
+Karan Sumal - Dave - Talk Is Cheap (Unreleased)
+Lancey Foux - In Myself
+Lancey Foux - Medina
+Lancey Foux - prayer to space
+Lancey Foux - Take 2
+Lancey Foux - Will She Come Back
+Lancey Foux - YOU KNOW A FOOL AND HIS MONEY SOON PART.
+Len - ChickFilA
+Len - CRUCIAL
+Len - EFFORTLESS DEMO
+Len - EVERYDAY
+Len - FEEDBACK (FEAT. FIMI)
+Len - SOUNDLIKE (feat. Odunsi)
+Len - Tapped In
+LiamJ_ - Yappin - Dave x J Hus x Mostack (unreleased)
+Maikls - SANTAN DAVE X KREPT - PAPER CUTS (DAVES DRILL SONG)
+Meezy Mello 💷 - DAVE - MID LIFE CRISIS
+Mixtape Madness - Dave - Karma
+Nathan Lennan - Dave Unreleased | Rich Regardless
+Niko B - tresspass coat
+overground archives - firstimer
+R1ND3 - Dave x J Hus Bang And Slang
+Radio Yaman - Dave - Peace Dream (EXCLUSIVE)
+ramonwavey - Dream Mclean, Dave, Tilly Bushay, Rapman, Benny Banks & Isaiah Dreads   Take A Walk With Me  SBTV
+redamadethis - Dave - 3 P's (VICTORY LAP FREESTYLE) [UNRELEASED]
+RS - Dave - Child without a name (unreleased) #EXCLUSIVE #UNRELEASED
+Santan Dave - Spanish Girl - Santan Dave
+Santan Dave - Wenger in the Dugout - Santan Dave
+SK Media - (leaked) Young Adz x Dave - Wasted
+T6 - Dave X Young Dizz - Back to Back #Exclusive #T6Bs Soundcloud
+TaroSZN - Time - Dave (unreleased)
+UK RAP CITY - Dave - Monaco(leaked)
+UK RAP CITY - Dave - Piano (Prod By. 169)(leaked)
+User 564518558 - Dave  - Fire In The Booth
+User 698510816 - Dave 2016 freestyle-Westwood Crib session
+Various Artists - Dave - Wanna Know (Original)
+YT - 100,000
+YT - Hannah Montana
+YT - In Your Head
+YT - Only Girl
+YT - Seashells
+YT - Show Me (ft. Niko B)
+YT - SPENT IT #OI
+Zane - dave - excursion (unreleased)
+Zane - dave x aj tracey - gatlin gun (unreleased)

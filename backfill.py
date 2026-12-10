@@ -67,6 +67,63 @@ def load_export(path, start, end, start_ts, end_ts):
     return plays
 
 
+def unique_song_lines(rows):
+    """'Artist - Title' lines for the songs in rows, each song once, in order."""
+    seen, lines = set(), []
+    for _d, cand in rows:
+        k = sotd.key_of(cand["artist"], cand["title"])
+        if k not in seen:
+            seen.add(k)
+            lines.append(f"{cand['artist']} - {cand['title']}")
+    return lines
+
+
+def write_step_summary(manual, unmatched):
+    """Show the lists on the workflow run's summary page (no-op outside GitHub)."""
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not path:
+        return
+
+    def esc(text):
+        return str(text).replace("|", "\\|")
+
+    def table(rows):
+        out = ["| Date | Song | Plays |", "|---|---|---|"]
+        for d, cand in rows:
+            out.append(f"| {d} | {esc(cand['artist'])} - {esc(cand['title'])} | {cand['count']} |")
+        return out
+
+    lines = ["## Local files to add by hand", ""]
+    if manual:
+        lines += [
+            f"{len(manual)} day(s) where the winning song is one of your local files. "
+            "Nothing was added to the playlist for these days.",
+            "",
+        ] + table(manual)
+    else:
+        lines.append("None.")
+    lines += ["", "## Not on Spotify or in your local files list", ""]
+    if unmatched:
+        lines += [
+            f"{len(unmatched)} song(s) were skipped. If any are local files, add them "
+            "to local_files.txt (as `Artist - Title`) and run again.",
+            "",
+        ] + table(unmatched)
+        lines += [
+            "",
+            "Paste-ready lines for local_files.txt (only the ones that really are local files):",
+            "",
+            "```",
+        ] + unique_song_lines(unmatched) + ["```"]
+    else:
+        lines.append("None.")
+    try:
+        with open(path, "a", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+    except OSError:
+        pass
+
+
 def main():
     start = date.fromisoformat(os.environ.get("BACKFILL_FROM", "").strip() or "2026-01-01")
     end_text = os.environ.get("BACKFILL_TO", "").strip()
@@ -128,47 +185,101 @@ def main():
         print("\nNo scrobbles in that range.")
         return
 
-    # Phase 2: choose each day's song in date order, applying the cooldown
+    # Phase 2: choose each day's song in date order, applying the cooldown.
+    # For each song: Spotify first, then your local files list, then the next song.
     print("\nPhase 2: choosing songs and matching them on Spotify\n")
+    local = sotd.load_local_files()
+    print()
     cache = {}
+    day_misses = []  # songs tried and not found on Spotify, for the day being processed
 
     def find(cand):
         k = sotd.key_of(cand["artist"], cand["title"])
         if k not in cache:
             cache[k] = sotd.find_track(get_headers(state), cand["artist"], cand["title"])
             time.sleep(0.3)
+        if cache[k] is None:
+            day_misses.append(cand)
         return cache[k]
 
     to_add = []
     missing = []
+    manual = []     # local files to add by hand: (date, song)
+    unmatched = []  # skipped: not on Spotify and not in the local list: (date, song)
     forced_days = 0
     for d, ranked in days:
-        cand, track, forced, skipped = sotd.choose_for_day(d, ranked, last_chosen, find)
+        day_misses.clear()
+        cand, track, forced, skipped = sotd.choose_for_day(
+            d, ranked, last_chosen, find, local=local
+        )
+        seen = set()
+        for m in day_misses:
+            k = sotd.key_of(m["artist"], m["title"])
+            last = last_chosen.get(k)
+            on_cooldown = last is not None and (d - last).days <= sotd.COOLDOWN_DAYS
+            if m is cand or on_cooldown or k in seen:
+                continue
+            seen.add(k)
+            unmatched.append((d, m))
         if not cand:
             missing.append(str(d))
-            print(f"{d}  NOTHING FOUND ON SPOTIFY")
+            print(f"{d}  NOTHING USABLE")
+            for note in skipped:
+                print(f"            skipped: {note}")
             continue
         last_chosen[sotd.key_of(cand["artist"], cand["title"])] = d
-        to_add.append(track["uri"])
-        new_history[d.isoformat()] = {
-            "artist": cand["artist"],
-            "title": cand["title"],
-            "uri": track["uri"],
-        }
+        label = f"{cand['artist']} - {cand['title']} ({cand['count']} plays)"
+        if track is None:
+            manual.append((d, cand))
+            new_history[d.isoformat()] = {
+                "artist": cand["artist"],
+                "title": cand["title"],
+                "uri": None,
+                "manual": True,
+            }
+            print(f"{d}  {label}  LOCAL FILE: add by hand")
+        else:
+            to_add.append(track["uri"])
+            new_history[d.isoformat()] = {
+                "artist": cand["artist"],
+                "title": cand["title"],
+                "uri": track["uri"],
+            }
+            tag = "  (all on cooldown, reused oldest)" if forced else ""
+            print(f"{d}  {label}{tag}")
         if forced:
             forced_days += 1
-        tag = "  (all on cooldown, reused oldest)" if forced else ""
-        print(f"{d}  {cand['artist']} - {cand['title']} ({cand['count']} plays){tag}")
         for note in skipped:
             print(f"            skipped: {note}")
 
     print("\nSummary")
     print(f"  Days with scrobbles:                {len(days)}")
-    print(f"  Will add:                           {len(to_add)} tracks")
+    print(f"  Will add to the playlist:           {len(to_add)} tracks")
+    print(f"  Local files to add by hand:         {len(manual)}")
     print(f"  Days where everything was cooldown: {forced_days}")
-    print(f"  Days with nothing on Spotify:       {len(missing)}")
+    print(f"  Days with nothing usable:           {len(missing)}")
     for line in missing:
         print(f"    {line}")
+
+    print(f"\nLOCAL FILES TO ADD BY HAND ({len(manual)})")
+    if not manual:
+        print("  None.")
+    for d, cand in manual:
+        print(f"  {d}  {cand['artist']} - {cand['title']} ({cand['count']} plays)")
+
+    print(f"\nNOT ON SPOTIFY OR IN YOUR LOCAL FILES LIST ({len(unmatched)})")
+    if unmatched:
+        print("  If any of these are local files, add them to local_files.txt and run again.")
+    else:
+        print("  None.")
+    for d, cand in unmatched:
+        print(f"  {d}  {cand['artist']} - {cand['title']} ({cand['count']} plays)")
+    paste_lines = unique_song_lines(unmatched)
+    if paste_lines:
+        print("\n  Paste-ready lines for local_files.txt (only the ones that really are local files):")
+        for line in paste_lines:
+            print(f"    {line}")
+    write_step_summary(manual, unmatched)
 
     if dry_run:
         print("\nDry run: nothing was added.")

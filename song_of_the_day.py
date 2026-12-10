@@ -8,10 +8,12 @@ If the day's top song is on cooldown, the next most played song is tried, and
 so on, so a day with scrobbles is never skipped. If every song played that day
 is on cooldown, the one chosen longest ago is used.
 
-If the day's pick can't be found on Spotify (usually a local file, which the
-Spotify API can't add), it is still recorded in history.json, nothing is added
-to the playlist, and a push notification is sent via ntfy.sh so you can add it
-by hand.
+For each song tried, in order: (1) search Spotify; (2) if it isn't there, check
+local_files.txt, your list of local files (one "Artist - Title" per line). A
+local file can't be added through the Spotify API, so it is recorded in
+history.json as a manual pick, nothing is added to the playlist, and a push
+notification is sent via ntfy.sh so you can add it by hand; (3) if it's in
+neither place, move on to the next most played song.
 
 Picks are remembered in history.json (the workflow commits it back to the repo).
 
@@ -25,6 +27,7 @@ Optional:
     TARGET_DATE   YYYY-MM-DD (default: yesterday, UK time)
     DRY_RUN       "true" to do everything except add the track
     HISTORY_FILE  path to the history file (default: history.json)
+    LOCAL_FILES   path to the local files list (default: local_files.txt)
 """
 
 import json
@@ -32,6 +35,7 @@ import os
 import re
 import sys
 import time
+import unicodedata
 from datetime import date, datetime, time as dtime, timedelta
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
@@ -223,16 +227,101 @@ def last_chosen_before(history, d):
     return last
 
 
-def choose_for_day(d, ranked, last_chosen, find, manual_ok=False):
-    """
-    Walk the ranked list and take the first track that is off cooldown and exists
-    on Spotify. `find(candidate)` returns a Spotify track or None.
-    Returns (candidate, spotify_track, forced, skipped_notes); candidate is None
-    if nothing could be matched on Spotify at all.
+# ---------- local files ----------
 
-    With manual_ok=True, if the best off-cooldown track isn't on Spotify it is
-    returned with spotify_track=None instead of being skipped, so the caller can
-    ask for it to be added by hand (e.g. a local file).
+LOCAL_FILES = os.environ.get("LOCAL_FILES") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "local_files.txt"
+)
+AUDIO_EXTENSIONS = (
+    ".mp3", ".m4a", ".mp4", ".aac", ".flac", ".wav", ".aif", ".aiff",
+    ".ogg", ".opus", ".wma", ".alac",
+)
+
+
+def loose(text):
+    """Compare-friendly form: lower case, no accents, no spaces or punctuation."""
+    text = unicodedata.normalize("NFKD", text.casefold())
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    return re.sub(r"[\W_]+", "", text)
+
+
+class LocalFiles:
+    """
+    Your local files, from local_files.txt: one song per line as "Artist - Title".
+    A trailing file extension (.mp3 etc.) is ignored, so a plain directory
+    listing works. Blank lines and lines starting with # are skipped.
+    """
+
+    def __init__(self, lines=()):
+        self.entries = []  # (loose artist or None, loose title)
+        self.count = 0
+        self.title_only = 0
+        for raw in lines:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.lower().endswith(AUDIO_EXTENSIONS):
+                line = line[: line.rfind(".")]
+            line = line.replace(" \u2013 ", " - ").replace(" \u2014 ", " - ")
+            parts = line.split(" - ")
+            self.count += 1
+            if len(parts) < 2:
+                if loose(line):
+                    self.entries.append((None, loose(line)))
+                    self.title_only += 1
+                continue
+            # Either side of any " - " might be the split ("A - B - C" is A / "B - C" or "A - B" / C).
+            for i in range(1, len(parts)):
+                artist, title = " - ".join(parts[:i]), " - ".join(parts[i:])
+                if loose(artist) and loose(title):
+                    self.entries.append((loose(artist), loose(title)))
+
+    def matches(self, cand):
+        """True if this played song is one of your local files."""
+        artist, title = loose(cand["artist"]), loose(cand["title"])
+        if not title:
+            return False
+        for local_artist, local_title in self.entries:
+            if local_title != title:
+                continue
+            if local_artist is None or not artist:
+                return True
+            if local_artist == artist or local_artist in artist or artist in local_artist:
+                return True
+        return False
+
+
+def load_local_files(path=None):
+    """Read the local files list; an absent or unreadable file just means an empty list."""
+    path = path or LOCAL_FILES
+    if not os.path.exists(path):
+        print("No local_files.txt found, so songs missing from Spotify will be skipped.")
+        return LocalFiles()
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            local = LocalFiles(f.read().splitlines())
+    except (OSError, UnicodeDecodeError) as e:
+        print(f"Couldn't read the local files list ({e}), so ignoring it.")
+        return LocalFiles()
+    print(f"Local files list: {local.count} songs.")
+    if local.title_only:
+        print(
+            f"  Note: {local.title_only} line(s) have no 'Artist - Title' form and "
+            "will match on the title alone."
+        )
+    return local
+
+
+def choose_for_day(d, ranked, last_chosen, find, local=None):
+    """
+    Walk the ranked list and take the first track that is off cooldown and can
+    be used. For each one: first look on Spotify (`find(candidate)` returns a
+    Spotify track or None); if it isn't there but it is one of your local files
+    (`local.matches`), use it as a manual pick; otherwise move on to the next.
+
+    Returns (candidate, spotify_track, forced, skipped_notes).
+      - spotify_track is None with a candidate: a local file to add by hand.
+      - candidate is None: nothing usable was found at all.
     """
     skipped = []
     for cand in ranked:
@@ -244,11 +333,11 @@ def choose_for_day(d, ranked, last_chosen, find, manual_ok=False):
         track = find(cand)
         if track:
             return cand, track, False, skipped
-        if manual_ok:
+        if local is not None and local.matches(cand):
             return cand, None, False, skipped
-        skipped.append(f"{label}: not found on Spotify")
+        skipped.append(f"{label}: not on Spotify or in your local files list")
 
-    # Everything is on cooldown (or missing from Spotify): reuse whichever was chosen longest ago.
+    # Everything is on cooldown (or unusable): reuse whichever was chosen longest ago.
     by_age = sorted(
         ranked, key=lambda c: last_chosen.get(key_of(c["artist"], c["title"]), date.min)
     )
@@ -256,6 +345,8 @@ def choose_for_day(d, ranked, last_chosen, find, manual_ok=False):
         track = find(cand)
         if track:
             return cand, track, True, skipped
+        if local is not None and local.matches(cand):
+            return cand, None, True, skipped
     return None, None, False, skipped
 
 
@@ -387,13 +478,17 @@ def main():
             cache[k] = find_track(headers, cand["artist"], cand["title"])
         return cache[k]
 
+    local = load_local_files()
     cand, track, forced, skipped = choose_for_day(
-        d, ranked, last_chosen, find, manual_ok=True
+        d, ranked, last_chosen, find, local=local
     )
     for note in skipped:
         print(f"Skipped: {note}")
     if not cand:
-        sys.exit("Couldn't find any of that day's songs on Spotify.")
+        sys.exit(
+            "None of that day's songs were usable: each was on cooldown, or not on "
+            "Spotify or in your local files list."
+        )
     if forced:
         print("Every song that day was on cooldown, so using the one chosen longest ago.")
 
@@ -402,8 +497,8 @@ def main():
     if track is None:
         label = f"{cand['artist']} - {cand['title']}"
         print(
-            "Not found on Spotify (probably a local file or a differently titled "
-            "version), so it can't be added automatically. Add it by hand."
+            "Not on Spotify, but it's in your local files list. Spotify's API can't "
+            "add local files, so add it to the playlist by hand."
         )
         if dry_run:
             print("Dry run: not saving history or sending a notification.")
