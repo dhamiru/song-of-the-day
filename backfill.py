@@ -67,6 +67,47 @@ def load_export(path, start, end, start_ts, end_ts):
     return plays
 
 
+def describe_position(d, slots, local=False):
+    """
+    Where a song for date `d` belongs in the finished playlist (1 = top).
+
+    `slots` is the playlist in date order: one dict per day that has a song, with
+    "date", "label" and "local" (True if it's a local file to be added by hand).
+    `local=True` means `d` already has its own slot (a local file from this run).
+    Returns (position, text) and works for any date, with or without neighbours.
+    """
+    idx = sum(1 for s in slots if s["date"] < d)
+    prev = slots[idx - 1] if idx > 0 else None
+    nxt_i = idx + 1 if local else idx
+    nxt = slots[nxt_i] if nxt_i < len(slots) else None
+
+    def name(s):
+        text = f'"{s["label"]}"'
+        if s["local"]:
+            text += " (local file)"
+        if s["date"] == d and not local:
+            text += " (this day's pick)"
+        return text
+
+    position = idx + 1
+    if prev and nxt:
+        text = f"after {name(prev)} (#{idx}), before {name(nxt)}"
+    elif prev:
+        text = f"at the end, after {name(prev)} (#{idx})"
+    elif nxt:
+        text = f"at the very top, before {name(nxt)}"
+    else:
+        text = "the playlist has no other songs from this run"
+    return position, text
+
+
+POSITION_NOTE = (
+    "Positions are in the finished playlist (1 = top). Add the local files in date order, "
+    "top to bottom, so the numbers stay right. If the playlist already had other songs "
+    "before this run, add that many to every number."
+)
+
+
 def unique_song_lines(rows):
     """'Artist - Title' lines for the songs in rows, each song once, in order."""
     seen, lines = set(), []
@@ -78,7 +119,7 @@ def unique_song_lines(rows):
     return lines
 
 
-def write_step_summary(manual, unmatched):
+def write_step_summary(manual, unmatched, missing, slots):
     """Show the lists on the workflow run's summary page (no-op outside GitHub)."""
     path = os.environ.get("GITHUB_STEP_SUMMARY")
     if not path:
@@ -87,10 +128,14 @@ def write_step_summary(manual, unmatched):
     def esc(text):
         return str(text).replace("|", "\\|")
 
-    def table(rows):
-        out = ["| Date | Song | Plays |", "|---|---|---|"]
+    def table(rows, local=False):
+        out = ["| Date | Song | Plays | Position | Where |", "|---|---|---|---|---|"]
         for d, cand in rows:
-            out.append(f"| {d} | {esc(cand['artist'])} - {esc(cand['title'])} | {cand['count']} |")
+            pos, where = describe_position(d, slots, local=local)
+            out.append(
+                f"| {d} | {esc(cand['artist'])} - {esc(cand['title'])} | {cand['count']} "
+                f"| {pos} | {esc(where)} |"
+            )
         return out
 
     lines = ["## Local files to add by hand", ""]
@@ -99,14 +144,17 @@ def write_step_summary(manual, unmatched):
             f"{len(manual)} day(s) where the winning song is one of your local files. "
             "Nothing was added to the playlist for these days.",
             "",
-        ] + table(manual)
+            POSITION_NOTE,
+            "",
+        ] + table(manual, local=True)
     else:
         lines.append("None.")
     lines += ["", "## Not on Spotify or in your local files list", ""]
     if unmatched:
         lines += [
             f"{len(unmatched)} song(s) were skipped. If any are local files, add them "
-            "to local_files.txt (as `Artist - Title`) and run again.",
+            "to local_files.txt (as `Artist - Title`) and run again. The positions show "
+            "where each would go if you added it by hand instead.",
             "",
         ] + table(unmatched)
         lines += [
@@ -115,6 +163,19 @@ def write_step_summary(manual, unmatched):
             "",
             "```",
         ] + unique_song_lines(unmatched) + ["```"]
+    else:
+        lines.append("None.")
+    lines += ["", "## Days with no song", ""]
+    if missing:
+        lines += [
+            "Nothing usable was found for these days. Where a song for each would go:",
+            "",
+            "| Date | Position | Where |",
+            "|---|---|---|",
+        ]
+        for d in missing:
+            pos, where = describe_position(d, slots)
+            lines.append(f"| {d} | {pos} | {esc(where)} |")
     else:
         lines.append("None.")
     try:
@@ -204,6 +265,7 @@ def main():
 
     to_add = []
     missing = []
+    slots = []      # the finished playlist in date order (see describe_position)
     manual = []     # local files to add by hand: (date, song)
     unmatched = []  # skipped: not on Spotify and not in the local list: (date, song)
     forced_days = 0
@@ -222,13 +284,16 @@ def main():
             seen.add(k)
             unmatched.append((d, m))
         if not cand:
-            missing.append(str(d))
+            missing.append(d)
             print(f"{d}  NOTHING USABLE")
             for note in skipped:
                 print(f"            skipped: {note}")
             continue
         last_chosen[sotd.key_of(cand["artist"], cand["title"])] = d
         label = f"{cand['artist']} - {cand['title']} ({cand['count']} plays)"
+        slots.append(
+            {"date": d, "label": f"{cand['artist']} - {cand['title']}", "local": track is None}
+        )
         if track is None:
             manual.append((d, cand))
             new_history[d.isoformat()] = {
@@ -258,28 +323,41 @@ def main():
     print(f"  Local files to add by hand:         {len(manual)}")
     print(f"  Days where everything was cooldown: {forced_days}")
     print(f"  Days with nothing usable:           {len(missing)}")
-    for line in missing:
-        print(f"    {line}")
 
     print(f"\nLOCAL FILES TO ADD BY HAND ({len(manual)})")
     if not manual:
         print("  None.")
+    else:
+        print(f"  {POSITION_NOTE}")
     for d, cand in manual:
+        pos, where = describe_position(d, slots, local=True)
         print(f"  {d}  {cand['artist']} - {cand['title']} ({cand['count']} plays)")
+        print(f"              -> position {pos}: {where}")
 
     print(f"\nNOT ON SPOTIFY OR IN YOUR LOCAL FILES LIST ({len(unmatched)})")
     if unmatched:
         print("  If any of these are local files, add them to local_files.txt and run again.")
+        print("  Positions below are where each would go if you added it by hand instead.")
     else:
         print("  None.")
     for d, cand in unmatched:
+        pos, where = describe_position(d, slots)
         print(f"  {d}  {cand['artist']} - {cand['title']} ({cand['count']} plays)")
+        print(f"              -> position {pos}: {where}")
+
+    print(f"\nDAYS WITH NO SONG ({len(missing)})")
+    if not missing:
+        print("  None.")
+    for d in missing:
+        pos, where = describe_position(d, slots)
+        print(f"  {d}  a song for this day would go at position {pos}: {where}")
+
     paste_lines = unique_song_lines(unmatched)
     if paste_lines:
         print("\n  Paste-ready lines for local_files.txt (only the ones that really are local files):")
         for line in paste_lines:
             print(f"    {line}")
-    write_step_summary(manual, unmatched)
+    write_step_summary(manual, unmatched, missing, slots)
 
     if dry_run:
         print("\nDry run: nothing was added.")
