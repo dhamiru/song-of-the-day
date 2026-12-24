@@ -502,5 +502,11 @@
     "artist": "Tezzus",
     "title": "ØUTRØ",
     "uri": "spotify:track:6bQ3p6JgDUZrJNdWfm7UVV"
+  },
+  "2026-12-23": {
+    "artist": "Kamal.",
+    "title": "blacked out merc",
+    "uri": null,
+    "manual": true
   }
 }
